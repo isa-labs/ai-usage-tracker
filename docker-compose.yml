@@ -1,0 +1,71 @@
+# Sobe tudo com:  docker compose up --build
+#   Frontend  http://localhost:4200
+#   API       http://localhost:8080   (ex.: curl localhost:8080/health)
+#   DynamoDB  http://localhost:4566   (LocalStack)
+#
+# Todas as portas ficam presas a 127.0.0.1: só a sua máquina acessa.
+name: ai-usage-tracker
+
+services:
+  localstack:
+    # Versão fixada de propósito. As versões publicadas a partir de março/2026
+    # exigem conta e token (LOCALSTACK_AUTH_TOKEN); esta não exige nada e basta
+    # para o DynamoDB. Para usar a imagem mais nova, veja o README.
+    image: localstack/localstack:3.8.1
+    ports:
+      - "127.0.0.1:4566:4566"
+    environment:
+      SERVICES: dynamodb
+      DYNAMODB_TABLE: ${DYNAMODB_TABLE:-usage_events}
+      DEBUG: "0"
+    volumes:
+      - ./infra/localstack/init-aws.sh:/etc/localstack/init/ready.d/init-aws.sh:ro
+    healthcheck:
+      # Saudável só quando a tabela já foi criada pelo script de init.
+      test: ["CMD-SHELL", "awslocal dynamodb describe-table --table-name $${DYNAMODB_TABLE:-usage_events} >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  api:
+    build: ./api
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      PORT: "8080"
+      DYNAMODB_ENDPOINT: http://localstack:4566
+      DYNAMODB_TABLE: ${DYNAMODB_TABLE:-usage_events}
+      AWS_REGION: us-east-1
+      # Credenciais fictícias: o LocalStack aceita qualquer valor.
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      localstack:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/api", "-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    # Endurecimento do container.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:4200:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped

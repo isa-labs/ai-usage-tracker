@@ -1,0 +1,114 @@
+<main class="page">
+  <header>
+    <h1>AI Usage Tracker</h1>
+    <p class="subtitle">Consumo de ferramentas de IA por pessoa desenvolvedora</p>
+  </header>
+
+  <form class="filters" (submit)="search($event)" novalidate>
+    <label>
+      developer_id
+      <input
+        type="text"
+        name="developer_id"
+        placeholder="ex.: dev-ana"
+        maxlength="64"
+        autocomplete="off"
+        [value]="developerId()"
+        (input)="onDeveloperInput($event)"
+      />
+    </label>
+    <label>
+      Mês
+      <input type="month" name="month" [value]="month()" (input)="onMonthInput($event)" />
+    </label>
+    <button type="submit" [disabled]="state() === 'loading'">Consultar</button>
+  </form>
+  @if (formError()) {
+    <p class="notice warn" role="alert">{{ formError() }}</p>
+  }
+
+  @switch (state()) {
+    @case ('idle') {
+      <p class="notice">Informe um developer_id e clique em Consultar. Dica: rode <code>./scripts/seed.sh</code> para criar dados de exemplo (dev-ana, dev-bruno, dev-carla).</p>
+    }
+    @case ('loading') {
+      <p class="notice" role="status">Carregando…</p>
+    }
+    @case ('empty') {
+      <p class="notice" role="status">Nenhum dado encontrado para esta pessoa desenvolvedora.</p>
+    }
+    @case ('error') {
+      <p class="notice error" role="alert">
+        {{ errorMessage() }}
+        <button type="button" class="link" (click)="search($event)">Tentar novamente</button>
+      </p>
+    }
+    @case ('ready') {
+      @if (summary(); as s) {
+        <section aria-label="Resumo do mês">
+          <h2>Resumo de {{ s.month }} <span class="muted">· {{ s.developer_id }}</span></h2>
+          <div class="cards">
+            <div class="card">
+              <span class="label">Custo total</span>
+              <strong>{{ s.total_cost_usd | currency: 'USD' : 'symbol' : '1.2-6' }}</strong>
+            </div>
+            <div class="card">
+              <span class="label">Eventos</span>
+              <strong>{{ s.total_events | number }}</strong>
+            </div>
+            <div class="card">
+              <span class="label">Última atividade (UTC)</span>
+              <strong>{{ s.last_activity ? (s.last_activity | date: 'dd/MM/yyyy HH:mm' : 'UTC') : '—' }}</strong>
+            </div>
+          </div>
+
+          <h3>Por ferramenta</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Ferramenta</th><th class="num">Quantidade</th><th>Unidade</th><th class="num">Custo</th><th class="num">Eventos</th></tr>
+              </thead>
+              <tbody>
+                @for (row of toolRows(); track row.id) {
+                  <tr>
+                    <td>{{ row.label }}</td>
+                    <td class="num">{{ row.quantity | number: '1.0-6' }}</td>
+                    <td>{{ row.unit }}</td>
+                    <td class="num">{{ row.cost_usd | currency: 'USD' : 'symbol' : '1.2-6' }}</td>
+                    <td class="num">{{ row.events | number }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section aria-label="Eventos recentes">
+          <h3>Eventos mais recentes</h3>
+          @if (events().length === 0) {
+            <p class="notice">Nenhum evento encontrado.</p>
+          } @else {
+            <ul class="events">
+              @for (e of events(); track e.event_id) {
+                <li>
+                  <span class="when">{{ e.timestamp | date: 'dd/MM/yyyy HH:mm' : 'UTC' }}</span>
+                  <span class="tool tool-{{ e.tool }}">{{ e.tool }}</span>
+                  <span>{{ e.quantity | number: '1.0-6' }} {{ unitOf(e.tool) }}</span>
+                  <span class="num">{{ e.cost_usd | currency: 'USD' : 'symbol' : '1.2-6' }}</span>
+                </li>
+              }
+            </ul>
+          }
+          @if (nextToken()) {
+            <button type="button" class="more" (click)="loadMore()" [disabled]="loadingMore()">
+              {{ loadingMore() ? 'Carregando…' : 'Carregar mais' }}
+            </button>
+          }
+          @if (loadMoreError()) {
+            <p class="notice error" role="alert">{{ loadMoreError() }}</p>
+          }
+        </section>
+      }
+    }
+  }
+</main>
